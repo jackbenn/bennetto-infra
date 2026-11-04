@@ -9,7 +9,7 @@ Prefix: INFRA · Next ID: 12 · Schema: v1
 - **Size:** session
 - **Depends on:** INFRA-1
 - **Tags:** deploy
-- **Related:** GENGO-2, GENGO-3
+- **Related:** GENGO-2, GENGO-3, STORY-3
 
 Brief downtime is fine for these sites, but restarting `gengo-ws` mid-game
 throws away the game. The deploy should find out what it is about to restart and
@@ -31,6 +31,13 @@ Depends on INFRA-1, because until then the dry run lists every container.
 ### Acceptance criteria
 - [ ] Deploying while a gengo game is in progress does not restart `gengo-ws` without saying so
 - [ ] Services with no busy check deploy exactly as now
+
+### Notes
+- 2026-11-04: Probably not needed once GENGO-3 and STORY-3 are done. Then a
+  restart of `gengo-ws` is a few seconds' pause while the browsers reconnect,
+  a taking_the_story round survives one, and bookclub keeps everything in its
+  database. Drop this then, with that as the reason, unless a new site holds
+  state only in memory.
 
 ## [INFRA-7] Fill in the README's Getting started
 
