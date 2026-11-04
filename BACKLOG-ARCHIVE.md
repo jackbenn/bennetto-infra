@@ -57,6 +57,106 @@ services restart.
   rebuild re-ran an unpinned `pip install` (gengo's `requirements.txt` pins
   nothing). Not confirmed. INFRA-9 pins the base image but not the packages.
 
+## [INFRA-2] Rebuild gengo-ws only when the game server's code changes
+
+- **Status:** done
+- **Priority:** P3
+- **Size:** quick
+- **Depends on:** INFRA-1
+- **Tags:** deploy, docker
+- **Related:** GENGO-3, INFRA-5
+- **Commits:** 361a129, 3c9ad33
+
+`docker/gengo-ws.Dockerfile` copies the whole `gengo/` folder, so a change to a
+template, the CSS or the Brython client scripts rebuilds the game server image
+and restarts it, ending games, though the game server never uses those files.
+
+**What to do:** copy only what `start_server.py` imports: `start_server.py`,
+`gengo/__init__.py`, `gengo/server/` and `gengo/src/`. Then front-end changes
+restart only `gengo-web`.
+
+While rewriting the Dockerfile, consider having `gengo-web` and `gengo-ws` share
+their `pip install` layer through a common build stage. Each now installs
+nearly the same requirements on its own, about 110 MB apiece in the image and
+in the build cache (measured 2026-11-01, see INFRA-5).
+
+### Acceptance criteria
+- [x] A deploy that changes only files under `gengo/app/` leaves `gengo-ws` running (not recreated)
+- [x] `gengo-web` and `gengo-ws` share their `pip install -r requirements.txt` layer
+- [x] Changing only gengo's docs, backlog or tests leaves both gengo images unchanged
+
+### Notes
+- 2026-11-03: `gengo-ws.Dockerfile` now copies only `start_server.py`,
+  `gengo/__init__.py`, `gengo/server/` and `gengo/src/`. The shared layer needed
+  no build stage: BuildKit shares any layer whose steps match up to that point,
+  so `gengo-web` now installs `requirements.txt` in a step identical to
+  `gengo-ws`'s and adds `gunicorn` in a step of its own. Tested on the server in
+  a scratch Compose project (`infra2test`, since removed): a rebuild with
+  nothing changed kept both image IDs; changing `gengo/app/templates/index.html`
+  changed `gengo-web`'s ID and left `gengo-ws`'s alone; the images share 7
+  layers, the `pip install` included; `gengo-ws` starts and keeps running, and
+  `gengo.app.routes` imports in `gengo-web`. The deploy criterion is still to
+  check on the first real front-end-only gengo deploy. The first deploy with
+  these Dockerfiles recreates both gengo containers once.
+- 2026-11-03: added `docker/gengo-web.Dockerfile.dockerignore`, which BuildKit
+  applies to that build only (the context is the repo root, shared with
+  taking-the-story). It allows only `gengo/requirements.txt` and `gengo/gengo/`,
+  less `test/` and `__pycache__`. Tested the same way: changing gengo's
+  `BACKLOG.md`, `README.md` and a test left both image IDs alone; a template
+  change still rebuilt `gengo-web`. The image serves `/gengo/` and its CSS,
+  image and Brython files (200).
+- 2026-11-03: deployed 361a129 and 3c9ad33 (pointer commit 0513b3d). As
+  expected, both gengo containers were recreated once and nothing else was;
+  every `pip install` step was `CACHED`. `/gengo/` and its static files answer
+  200 and `/gengo/ws` completes the websocket handshake (101). The remaining
+  criterion waits for the first front-end-only gengo deploy.
+- 2026-11-03: deployed gengo 91ed4e5, a comment-only change to
+  `gengo/app/static/css/default.css` made to test this (pointer commit
+  ccafda3). Only `gengo-web` was recreated; `gengo-ws` and the rest stayed
+  `Running` (gengo-ws up 13 hours). The new CSS is served and `/gengo/`
+  answers 200.
+
+## [INFRA-4] gengo-ws prints nothing to `docker compose logs`
+
+- **Status:** done
+- **Priority:** P3
+- **Size:** quick
+- **Depends on:** none
+- **Tags:** logging, docker
+- **Commits:** 3468db3
+
+While diagnosing the "Loading…" outages, `docker compose logs gengo-ws` was
+empty, though the server `print`s each action it receives. Python fully
+buffers stdout when it is not a terminal, so the output never reaches Docker.
+Its `logging` calls are at INFO, below the default WARNING level, so they are
+dropped too.
+
+**What to do:** set `ENV PYTHONUNBUFFERED=1` in `docker/gengo-ws.Dockerfile`
+(and in `gengo-web`'s for consistency), and consider configuring logging at INFO
+in `start_server.py`.
+
+### Acceptance criteria
+- [x] Opening `/gengo/` produces a line in `docker compose logs gengo-ws`
+
+### Notes
+- 2026-11-03: set `ENV PYTHONUNBUFFERED=1` in both gengo Dockerfiles, after the
+  `pip install` steps so the cached layers stay valid. Tested in a scratch
+  container on the server: `docker logs` showed `Starting gengo server`, then
+  `list games` and `games:  []` for a `list games` request, which is what
+  opening `/gengo/` sends.
+- 2026-11-03: left logging at the default WARNING. Everything logs through the
+  root logger, so INFO would also log the engine's per-move chatter in
+  `gengo/src/gengo.py` (liberties, group merges), and `gengo.py:471` passes an
+  extra argument to `logging.info`, which logs a formatting error each time at
+  INFO. INFO for the server only would mean a named logger in
+  `gengo/server/server.py`, a gengo change, perhaps with a `--log-level` flag.
+- 2026-11-03: deployed 3468db3 (with 7b7b85b). Sending `list games` over
+  `wss://bennetto.com/gengo/ws`, as the `/gengo/` page does, logged
+  `list games` and `games:  []` in `docker compose logs gengo-ws`. The log also
+  showed a `ConnectionClosedError` traceback from `get_connection`
+  (`server.py:257`) for a client that connected and left without sending
+  anything: harmless, but noise that a gengo fix could catch.
+
 ## [INFRA-5] Keep the server's Docker build cache
 
 - **Status:** done
@@ -121,6 +221,32 @@ different things. Note the policy in `DEPLOY.md`, with a warning not to run
   passes 2 GB, most likely after a base-image update (INFRA-9). If a
   no-change deploy then rebuilds something, reopen this.
 
+## [INFRA-6] Remove the open port 5000 from the EC2 security group
+
+- **Status:** done
+- **Priority:** unknown
+- **Size:** quick
+- **Depends on:** none
+- **Tags:** security, server
+
+The instance's security group (`launch-wizard-19`, `sg-0eea6124015052947`) still
+allows inbound TCP 5000 from anywhere (rule `sgr-0c815ae459449a286`). Nothing
+listens there: `gengo-web` is only `expose`d to nginx. It is left over from
+running Flask directly. Port 8765 was closed on 2026-10-25 (commit `5758fb0`
+and the security group rule removed).
+
+**What to do:** revoke the rule, and check that nothing else in the group is
+unused.
+
+### Acceptance criteria
+- [x] The security group allows inbound only 22, 80 and 443
+
+### Notes
+- 2026-11-03: nothing listened on 5000 and the group is attached only to
+  `i-02521ba84717051f6`, so Jack revoked `sgr-0c815ae459449a286`. Inbound is
+  now 22 (IPv4), 80 and 443 (IPv4 and IPv6); the other rules are all in use.
+  Port 5000 now times out from outside; the sites and SSH still answer.
+
 ## [INFRA-8] Cap the systemd journal on the server
 
 - **Status:** done
@@ -149,3 +275,80 @@ rebuilt server gets it too, and mention it in `DEPLOY.md`.
 - 2026-11-01: capped at 150M (`/etc/systemd/journald.conf.d/size.conf`) and
   applied on the server. Restarting journald alone brought it from 456 MB to
   137 MB; root volume went from 79% to 76% full.
+
+## [INFRA-9] Pin the Python base image
+
+- **Status:** done
+- **Priority:** unknown
+- **Size:** quick
+- **Depends on:** none
+- **Tags:** docker, server
+- **Related:** INFRA-5
+- **Commits:** 6f7dee3
+
+All four built images start `FROM python:3.11-slim`, a tag Docker Hub moves
+every week or two. Each time a deploy pulls a new version, every `pip install`
+layer on top is invalidated and rebuilt, which restarts every site, and the old
+base and its layers linger in the build cache: on 2026-11-01 the cache held
+three versions of the base, about 525 MB of it stale.
+
+**What to do:** pin by digest (`FROM python:3.11-slim@sha256:…`) in
+`docker/gengo-web.Dockerfile`, `docker/gengo-ws.Dockerfile`,
+`docker/taking-the-story.Dockerfile` and `bookclub/Dockerfile` (a submodule, so
+a bookclub commit), all to the same digest so they share the layers. Updating
+the base then becomes a deliberate step, done for security fixes; note in
+`DEPLOY.md` how and how often, and perhaps a small script that bumps all four.
+
+### Acceptance criteria
+- [x] All four Dockerfiles use the same pinned digest
+- [x] `DEPLOY.md` says how to update the base image
+- [x] Deploying the pins rebuilds and restarts nothing
+
+### Notes
+- 2026-11-03: pinned all four to `sha256:db20d8506e2f…`, the index digest
+  Docker Hub served for `3.11-slim` that day and the base all four running
+  images were already built on. Added `scripts/bump-python-base.sh`, which reads
+  the tag's digest from Docker Hub with curl (no local Docker needed) and
+  rewrites the four `FROM` lines; it is idempotent. `DEPLOY.md` has an
+  "Updating the Python base image" section. A scratch build on the server was
+  fully `CACHED` and matched the live images in layers and config; the IDs
+  differed only by Compose's labels, which plain `docker build` leaves off, so
+  the deploy should recreate nothing.
+- 2026-11-03: deployed, with bookclub's pin as bookclub commit 77e4274
+  (pointer commit cb06a93). Every `RUN`/`COPY` step
+  `CACHED`, every container `Running`, none recreated; all sites 200.
+
+## [INFRA-11] Cap the containers' Docker logs
+
+- **Status:** done
+- **Priority:** unknown
+- **Size:** quick
+- **Depends on:** none
+- **Tags:** logging, docker, server
+- **Related:** INFRA-4, INFRA-5, INFRA-8
+- **Commits:** 7b7b85b
+
+Docker's default `json-file` log driver keeps a container's whole log until the
+container is recreated. On 2026-11-03 nginx's log, which has every request, was
+35 MB after 12 days (about 90 MB a month), and nginx is almost never recreated.
+INFRA-4 makes gengo-ws log too.
+
+**What to do:** set `logging` on every service in `docker-compose.yml`, through
+one `x-logging` anchor: `json-file` with `max-size: 10m` and `max-file: 3`,
+about 150 MB at most across the five containers. A compose file rather than
+`/etc/docker/daemon.json`, which would need a daemon restart and would apply
+only to containers created afterwards anyway. Note the cap in `DEPLOY.md`.
+Applying it recreates every container once.
+
+### Acceptance criteria
+- [x] `docker inspect` shows `max-size: 10m` and `max-file: 3` on every running container
+- [x] `docker compose logs` still works for each service
+
+### Notes
+- 2026-11-03: validated the compose file on the server (`config`, printing only
+  the logging settings, and `up --dry-run`, which listed all five containers to
+  recreate) without touching the live ones.
+- 2026-11-03: deployed 7b7b85b. All five containers were recreated and
+  `docker inspect` shows `json-file` with `max-file:3 max-size:10m` on each;
+  `docker compose logs` works; every site answers 200. nginx's log restarted
+  from 35 MB to 8 KB.
