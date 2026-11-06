@@ -41,12 +41,13 @@ Depends on INFRA-1, because until then the dry run lists every container.
 
 ## [INFRA-7] Fill in the README's Getting started
 
-- **Status:** idea
+- **Status:** done
 - **Priority:** unknown
 - **Size:** quick
 - **Depends on:** none
 - **Tags:** docs, baseline
 - **Related:** META-6
+- **Commits:** ebfaabc
 
 project-init (2026-10-27) wrote a skeleton `README.md` with TODOs. Fill it in
 with META-6's `repo-docs` skill: the submodule layout (one checkout of each
@@ -54,6 +55,11 @@ site, under this repo), local runs with `docker-compose.local.yml`, deploying
 through the `publish-site` skill and `scripts/deploy.sh`, and what is not in
 the repo (the EC2 server, certificates, secrets). Point at `DEPLOY.md` rather
 than repeating it.
+
+### Notes
+- 2026-11-06: Done with `repo-docs`. Also added `CLAUDE.md` (agent rules plus
+  `@README.md`) and put `bookclub.env` in `.gitignore`. The local run was
+  verified in a fresh clone; Ctrl-C to stop was not tested.
 
 ## [INFRA-10] Script to create and check the EC2 security group
 
