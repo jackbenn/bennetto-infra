@@ -1,3 +1,7 @@
+# bookclub's secrets, beside docker-compose.yml on the server (and a
+# placeholder copy for local runs); see bookclub/infra/bookclub.env.example
+bookclub.env
+
 # ignore db files if ever checked out locally outside a container
 *.db
 *.sqlite3
