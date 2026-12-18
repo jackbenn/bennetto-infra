@@ -23,6 +23,7 @@ services:
     depends_on:
       - gengo-web
       - taking-the-story
+      - set-game
       - bookclub
     restart: unless-stopped
     logging: *logging
@@ -56,6 +57,17 @@ services:
     expose:
       - "8000"
 
+  set-game:
+    build:
+      context: .
+      dockerfile: docker/set-game.Dockerfile
+    volumes:
+      - set_game_data:/data
+    restart: unless-stopped
+    logging: *logging
+    expose:
+      - "8000"
+
   bookclub:
     build:
       context: ./bookclub
@@ -71,4 +83,5 @@ services:
 
 volumes:
   taking_the_story_data:
+  set_game_data:
   bookclub_data:

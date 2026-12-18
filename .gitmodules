@@ -13,3 +13,6 @@
 [submodule "football-graphs"]
 	path = football-graphs
 	url = https://github.com/jackbenn/football-graphs
+[submodule "set_game"]
+	path = set_game
+	url = https://github.com/jackbenn/set_game

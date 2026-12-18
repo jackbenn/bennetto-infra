@@ -11,6 +11,7 @@ needs one. Each site is its own repo, included here as a git submodule:
 | `website` | `bennetto.com/` (static) |
 | `gengo` | `bennetto.com/gengo/` (Flask, plus a websocket game server) |
 | `taking_the_story` | `bennetto.com/story/` |
+| `set_game` | `bennetto.com/set/` |
 | `football-graphs` | `bennetto.com/football/` (static) |
 | `bookclub` | `bookclub.bennetto.com` |
 
@@ -68,7 +69,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 The first build takes a few minutes. Then open
 [http://localhost:8080](http://localhost:8080): the home page, `/gengo/`,
-`/story/` and `/football/`. bookclub's container starts but is not routed
+`/story/`, `/set/` and `/football/`. bookclub's container starts but is not routed
 locally, since it lives on its own subdomain. Stop with Ctrl-C, or
 `docker compose down` from another terminal. The local databases are empty
 Docker volumes, separate from the server's.
@@ -87,7 +88,7 @@ above is the check that the stack builds and routes.
   lists the keys.
 - **TLS certificates**: Let's Encrypt, in `/etc/letsencrypt` on the server, from
   `scripts/issue-cert.sh` and renewed by cron.
-- **Data**: the SQLite databases for bookclub and taking_the_story live in
+- **Data**: the SQLite databases for bookclub, taking_the_story and set_game live in
   Docker volumes on the server, and football-graphs' game files come from that
   repo's GitHub release `games`.
 
