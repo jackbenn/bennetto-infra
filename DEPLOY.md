@@ -86,6 +86,57 @@ No separate migration step is needed. bookclub's Dockerfile CMD runs
 `alembic upgrade head` before starting the server, so its migrations run on
 every deploy. The other apps have no migrations.
 
+## Adding a new site
+
+`deploy.sh` handles changes to existing sites. A new one needs a few steps of
+its own, because the server has never seen its submodule.
+
+1. Create the site's GitHub repo (public, so the server can pull it without
+   credentials), commit the site there and push.
+
+2. In `bennetto-infra`, add it as a submodule:
+   `git submodule add https://github.com/jackbenn/<repo> <folder>`. This works
+   on a folder that is already a git repo, too.
+
+3. Wire it in, in this repo:
+   - a Dockerfile in `docker/`, unless the site is static or carries its own
+   - a service in `docker-compose.yml`, any volume it needs, and the service
+     under nginx's `depends_on`
+   - its routes in **both** `nginx/conf.d/default.conf` and
+     `nginx/local.conf.d/default.conf`
+   - a row in the table in `README.md` and in "What runs where" above
+
+   Commit and push.
+
+4. On the server, fetch the new submodule:
+
+   ```
+   ssh website 'cd ~/bennetto-infra && git pull && git submodule update --init <folder>'
+   ```
+
+   `deploy.sh` runs `git pull --recurse-submodules`, which updates submodules
+   the server already has but does not clone a new one. Without this step the
+   folder is empty and the build fails. A failed build stops before any
+   container is recreated, so the other sites keep running.
+
+5. Run `scripts/deploy.sh`.
+
+6. Reload nginx, so it picks up the new routes:
+
+   ```
+   ssh website 'cd ~/bennetto-infra && docker compose exec nginx nginx -t && docker compose exec nginx nginx -s reload'
+   ```
+
+   The nginx config is bind-mounted, and Compose recreates the nginx container
+   only when its service definition changes, not when files it mounts change.
+   So nginx keeps serving the old routes, and the new path is a 404 until
+   reloaded. The same applies to **any** change under `nginx/conf.d/`, not
+   just a new site. `nginx -t` checks the config first; if it fails, nginx
+   keeps running the old one.
+
+7. Check that the new service is `Up` in `docker compose ps` and that its URL
+   answers.
+
 ## Updating the Python base image
 
 All four built images start from `python:3.11-slim` pinned to one digest
