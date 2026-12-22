@@ -98,6 +98,11 @@ its own, because the server has never seen its submodule.
    `git submodule add https://github.com/jackbenn/<repo> <folder>`. This works
    on a folder that is already a git repo, too.
 
+   Then regenerate the registry, so curator and the other `~/git` tools know
+   the site exists (curator shows only the backlogs `PROJECTS.yaml` lists):
+   `python3 ~/git/.claude/skills/project-registry/generate.py`. Commit
+   `~/git/PROJECTS.yaml` in `~/git`, after Jack has seen the diff.
+
 3. Wire it in, in this repo:
    - a Dockerfile in `docker/`, unless the site is static or carries its own
    - a service in `docker-compose.yml`, any volume it needs, and the service
